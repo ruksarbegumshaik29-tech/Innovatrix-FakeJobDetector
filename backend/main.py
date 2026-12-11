@@ -2,11 +2,12 @@ import io
 import os
 import sqlite3
 from datetime import datetime
+from uuid import UUID
 
 import joblib
 import pytesseract
 from PIL import Image, ImageOps, ImageFilter, UnidentifiedImageError
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 
 
@@ -42,12 +43,18 @@ app = FastAPI(
 # CORS
 # ==================================================
 
+FRONTEND_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "FRONTEND_ORIGINS",
+        "http://localhost:5173,https://innovatrix-fakejob-frontend.onrender.com",
+    ).split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "https://innovatrix-fakejob-frontend.onrender.com",
-    ],
+    allow_origins=FRONTEND_ORIGINS,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -79,6 +86,7 @@ def init_db():
             """
             CREATE TABLE IF NOT EXISTS scans (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL DEFAULT 'legacy',
                 job_text TEXT NOT NULL,
                 label TEXT NOT NULL,
                 risk_level TEXT NOT NULL,
@@ -86,6 +94,11 @@ def init_db():
             )
             """
         )
+        # Migrate databases created by older releases.
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(scans)")}
+        if "session_id" not in columns:
+            conn.execute("ALTER TABLE scans ADD COLUMN session_id TEXT NOT NULL DEFAULT 'legacy'")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_scans_session_id ON scans(session_id, id DESC)")
 
 
 init_db()
@@ -109,8 +122,16 @@ def health():
 # ANALYZE JOB DESCRIPTION
 # ==================================================
 
+def require_session_id(value: str) -> str:
+    try:
+        return str(UUID(value))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(status_code=400, detail="A valid browser session ID is required.")
+
+
 @app.post("/analyze")
-def analyze(data: dict):
+def analyze(data: dict, x_session_id: str = Header(..., alias="X-Session-ID")):
+    session_id = require_session_id(x_session_id)
     job_text = data.get("job_text", "")
 
     if not isinstance(job_text, str):
@@ -183,10 +204,11 @@ def analyze(data: dict):
             conn.execute(
                 """
                 INSERT INTO scans
-                (job_text, label, risk_level, created_at)
-                VALUES (?, ?, ?, ?)
+                (session_id, job_text, label, risk_level, created_at)
+                VALUES (?, ?, ?, ?, ?)
                 """,
                 (
+                    session_id,
                     job_text,
                     label,
                     risk,
@@ -391,16 +413,19 @@ async def extract_text_from_image(
 # ==================================================
 
 @app.get("/history")
-def history():
+def history(x_session_id: str = Header(..., alias="X-Session-ID")):
+    session_id = require_session_id(x_session_id)
     try:
         with sqlite3.connect(DB_PATH) as conn:
             rows = conn.execute(
                 """
                 SELECT id, job_text, label, risk_level, created_at
                 FROM scans
+                WHERE session_id = ?
                 ORDER BY id DESC
                 LIMIT 20
-                """
+                """,
+                (session_id,),
             ).fetchall()
 
     except sqlite3.Error as exc:
@@ -427,10 +452,11 @@ def history():
 # ==================================================
 
 @app.delete("/history")
-def clear_history():
+def clear_history(x_session_id: str = Header(..., alias="X-Session-ID")):
+    session_id = require_session_id(x_session_id)
     try:
         with sqlite3.connect(DB_PATH) as conn:
-            conn.execute("DELETE FROM scans")
+            conn.execute("DELETE FROM scans WHERE session_id = ?", (session_id,))
 
     except sqlite3.Error as exc:
         print("CLEAR HISTORY ERROR:", repr(exc), flush=True)

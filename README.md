@@ -103,6 +103,8 @@ python -m uvicorn main:app --reload
 
 Backend URL: http://127.0.0.1:8000
 
+For deployment, set `FRONTEND_ORIGINS` on the backend to a comma-separated list of the exact frontend origins (for example, your deployed HTTPS frontend URL). Set `VITE_API_URL` in the frontend build environment to the deployed backend base URL. The frontend's default API URL is retained for the existing deployment.
+
 
 
 API Documentation: http://127.0.0.1:8000/docs
@@ -139,13 +141,12 @@ On the current held-out test dataset, the model achieved approximately 98% accur
 
 
 
-###### Future Enhancements
+###### Current Limitations and Future Enhancements
 
-* Improve model performance using additional datasets.
-* Add more suspicious pattern detection.
-* Develop user authentication.
-* Improve the user interface and accessibility.
-* Explore multilingual job description analysis.
+* Browser scan history is separated by a browser-generated session ID; this is not account authentication and should not be treated as strong privacy protection.
+* Add proper user authentication and server-side authorization before storing sensitive or personal scan data in a public deployment.
+* Improve model performance using additional datasets and independent real-world evaluation.
+* Add more suspicious pattern detection, improve accessibility, and explore multilingual analysis.
 
 
 

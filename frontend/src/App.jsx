@@ -2,8 +2,21 @@
 import { useEffect, useState } from "react";
 import "./App.css";
 
-const API =
-  "https://nnovatrix-fakejob-detector-ocr-2026.onrender.com";
+const API = (import.meta.env.VITE_API_URL ||
+  "https://nnovatrix-fakejob-detector-ocr-2026.onrender.com").replace(/\/$/, "");
+
+// A browser-specific ID keeps casual visitors from sharing one global history.
+// This is separation, not account authentication or strong access control.
+function getBrowserSessionId() {
+  const key = "innovatrix_browser_session_id";
+  let id = localStorage.getItem(key);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(key, id);
+  }
+  return id;
+}
+const SESSION_HEADERS = { "X-Session-ID": getBrowserSessionId() };
 
 function App() {
   const [jobText, setJobText] = useState("");
@@ -23,7 +36,7 @@ function App() {
     setHistoryLoading(true);
 
     try {
-      const response = await fetch(`${API}/history`);
+      const response = await fetch(`${API}/history`, { headers: SESSION_HEADERS });
 
       if (!response.ok) {
         throw new Error("History unavailable");
@@ -53,6 +66,7 @@ function App() {
     try {
       const response = await fetch(`${API}/history`, {
         method: "DELETE",
+        headers: SESSION_HEADERS,
       });
 
       if (!response.ok) {
@@ -89,6 +103,7 @@ function App() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...SESSION_HEADERS,
         },
         body: JSON.stringify({
           job_text: cleanText,
@@ -108,7 +123,7 @@ function App() {
 
       // Refresh history without losing the analysis result
       try {
-        const historyResponse = await fetch(`${API}/history`);
+        const historyResponse = await fetch(`${API}/history`, { headers: SESSION_HEADERS });
 
         if (historyResponse.ok) {
           const historyData = await historyResponse.json();
